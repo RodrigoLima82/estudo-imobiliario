@@ -1054,7 +1054,7 @@ h1, h2 { text-wrap: balance; }
   <div class="kicker reveal">Oportunidade de produto · Próximo passo</div>
   <h2 class="reveal d1" style="max-width:960px">Um diferencial concreto para a mesa de vendas</h2>
   <p class="lead reveal d2" style="max-width:860px">Tudo o que você navegou — vitrine 3D, plano de fluxo, sensibilidade de CUB, CDI, financiamento, IR e simulador — roda num único link com a marca da imobiliária, adaptado a cada empreendimento e comprador.</p>
-  <p class="lead reveal d3" style="max-width:900px;font-size:clamp(13px,1vw,15px)"><b>Privacidade por desenho (LGPD):</b> os dados financeiros podem ser simulados localmente pelo próprio comprador, no navegador, sem envio a servidor, ou entregues sob controle de acesso por senha, com expiração e consentimento.</p>
+  <p class="lead reveal d3" style="max-width:900px;font-size:clamp(13px,1vw,15px)"><b>Privacidade por desenho (LGPD):</b> os valores financeiros simulados ficam restritos ao navegador (sem envio a servidor); esta página registra apenas métricas agregadas de navegação por slide para melhoria da apresentação.</p>
   <div class="cols-4 reveal d3" style="display:grid;gap:16px;max-width:1200px">
     <div><b>1 · Base por lançamento</b><p class="lead" style="font-size:15px">Renders, planta, 3D e tabela de vendas são montados uma única vez por empreendimento.</p></div>
     <div><b>2 · Estudo em minutos</b><p class="lead" style="font-size:15px">O corretor ajusta unidade, proposta, patrimônio e aporte do cliente e envia um link exclusivo.</p></div>
@@ -3843,10 +3843,21 @@ h1, h2 { text-wrap: balance; }
   try { params = new URLSearchParams(location.search); } catch (e) { return; }
   var rawC = params.get('c') || params.get('id') || params.get('para') || params.get('p') || params.get('utm_source') || '';
   var c = rawC.trim().slice(0, 80);
+
+  var visitNum = 1;
   try {
+    if (c) localStorage.setItem('estudo-imob-c', c);
+    else c = sessionStorage.getItem('estudo-imob-c') || localStorage.getItem('estudo-imob-c') || '';
     if (c) sessionStorage.setItem('estudo-imob-c', c);
-    else c = sessionStorage.getItem('estudo-imob-c') || '';
+    if (!sessionStorage.getItem('estudo-imob-counted')) {
+      visitNum = parseInt(localStorage.getItem('estudo-imob-n') || '0', 10) + 1;
+      localStorage.setItem('estudo-imob-n', String(visitNum));
+      sessionStorage.setItem('estudo-imob-counted', String(visitNum));
+    } else {
+      visitNum = parseInt(sessionStorage.getItem('estudo-imob-counted') || '1', 10);
+    }
   } catch (e) {}
+
   if (rawC && history.replaceState) {
     ['c', 'id', 'para', 'p', 'utm_source', 'utm_medium', 'utm_campaign'].forEach(function (k) { params.delete(k); });
     var qs = params.toString();
@@ -3854,49 +3865,110 @@ h1, h2 { text-wrap: balance; }
   }
   if (location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1' || navigator.webdriver) return;
 
-  var sid = Math.random().toString(36).slice(2, 8);
-  var t0 = Date.now(), lastSentAt = 0, lastSig = '';
-  var seen = {}, acts = {}, maxIdx = 0;
+  var sid = '';
+  try { sid = sessionStorage.getItem('estudo-imob-sid') || ''; } catch (e) {}
+  if (!sid) {
+    sid = Math.random().toString(36).slice(2, 8);
+    try { sessionStorage.setItem('estudo-imob-sid', sid); } catch (e) {}
+  }
 
+  var ua = navigator.userAgent || '';
+  var touch = navigator.maxTouchPoints || 0;
   function detectDev() {
-    var ua = navigator.userAgent || '';
-    var os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Outro';
-    var app = /WhatsApp/i.test(ua) ? 'WhatsApp' : /Instagram/i.test(ua) ? 'Instagram' : /LinkedInApp/i.test(ua) ? 'LinkedIn' : /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : 'Nav';
+    var os = 'Outro', m;
+    if (/iPhone/.test(ua)) { m = ua.match(/OS (\d+[_\d]*)/); os = 'iPhone' + (m ? ' iOS ' + m[1].replace(/_/g, '.') : ''); }
+    else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) os = 'iPad';
+    else if (/Android/.test(ua)) { m = ua.match(/Android (\d+(?:\.\d+)?)/); os = 'Android' + (m ? ' ' + m[1] : ''); }
+    else if (/Mac OS X/.test(ua)) os = 'Mac';
+    else if (/Windows NT/.test(ua)) os = 'Windows';
+    else if (/Linux/.test(ua)) os = 'Linux';
+    var app = /WhatsApp/i.test(ua) ? 'WhatsApp' : /Instagram/i.test(ua) ? 'Instagram' : /LinkedInApp/i.test(ua) ? 'LinkedIn' : /EdgA?\//.test(ua) ? 'Edge' : /CriOS\//.test(ua) ? 'Chrome iOS' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : 'Nav';
     return os + ' · ' + app;
   }
+
   var dev = detectDev();
+  var humanProved = false;
+  function isBotPreview() {
+    if (humanProved) return false;
+    if (/bot|crawl|spider|slurp|facebookexternalhit|Slackbot|TelegramBot|Twitterbot|Discordbot|LinkedInBot|Embedly|HeadlessChrome|Preview/i.test(ua)) return true;
+    if (/Linux/.test(dev) && innerWidth === 1600 && innerHeight === 1200 && touch === 0) return true;
+    return false;
+  }
+
+  var tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+  var lang = navigator.language || '';
   var ref = document.referrer ? document.referrer.replace(/^https?:\/\//, '').slice(0, 80) : 'direto';
 
+  var activeSec = 0, sentOpen = false, pulseTimer = null, lastSentAt = 0, lastSig = '';
+  var seen = {}, dwell = {}, acts = {}, trail = [], maxIdx = 0, lastIdx = -1;
+
+  function shortTitle(idx) {
+    if (!window.Deck || !Deck.slides || !Deck.slides[idx]) return String(idx + 1);
+    var t = (Deck.slides[idx].dataset && Deck.slides[idx].dataset.title) || '';
+    return (idx + 1) + (t ? '·' + t.replace(/^Capítulo \d+ — /, '').slice(0, 22) : '');
+  }
+  function fullSlideLabel(idx) {
+    if (!window.Deck || !Deck.slides || !Deck.slides.length) return '1';
+    var s = Deck.slides[idx];
+    var title = (s && s.dataset && s.dataset.title) ? s.dataset.title : '';
+    return (idx + 1) + '/' + Deck.slides.length + (title ? ' · ' + title : '');
+  }
   function trackSlide() {
     if (!window.Deck || !Deck.slides || !Deck.slides.length) return;
     var i = Deck.i || 0;
     seen[i] = 1;
     if (i > maxIdx) maxIdx = i;
+    if (i !== lastIdx) {
+      if (lastIdx >= 0) humanProved = true;
+      lastIdx = i;
+      if (trail[trail.length - 1] !== i + 1) trail.push(i + 1);
+      if (sentOpen) schedulePulse('lendo', 4000);
+    }
   }
-  function maxSlideLabel() {
-    if (!window.Deck || !Deck.slides || !Deck.slides.length) return '1';
-    var s = Deck.slides[maxIdx];
-    var title = (s && s.dataset && s.dataset.title) ? s.dataset.title : '';
-    return (maxIdx + 1) + '/' + Deck.slides.length + (title ? ' · ' + title : '');
+  function topSlidesStr() {
+    return Object.keys(dwell)
+      .map(function (k) { return { i: parseInt(k, 10), s: dwell[k] }; })
+      .filter(function (x) { return x.s >= 2; })
+      .sort(function (a, b) { return b.s - a.s; })
+      .slice(0, 4)
+      .map(function (x) { return shortTitle(x.i) + ' (' + x.s + 's)'; })
+      .join(' | ');
   }
+  function schedulePulse(ev, delay) {
+    if (pulseTimer) clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(function () { pulseTimer = null; send(ev, false); }, delay);
+  }
+
   function send(ev, useBeacon) {
     trackSlide();
+    var total = (window.Deck && Deck.slides && Deck.slides.length) || 37;
+    var curIdx = (window.Deck && Deck.i) || 0;
     var seenCount = Object.keys(seen).length || 1;
     var actList = Object.keys(acts).join(', ');
     var body = JSON.stringify({
       c: c || '(direto)',
-      ev: ev,
+      vid: 'Visita #' + visitNum + (visitNum > 1 ? ' (retorno)' : ''),
+      tipo: isBotPreview() ? 'Bot / Preview' : 'Humano',
+      loc: [tz, lang].filter(Boolean).join(' · '),
+      isp: '',
       dev: dev,
+      hw: innerWidth + 'x' + innerHeight,
       scr: innerWidth + 'x' + innerHeight,
-      sec: Math.round((Date.now() - t0) / 1000),
-      maxSlide: maxSlideLabel(),
+      ev: ev,
+      sec: activeSec || 1,
+      curSlide: fullSlideLabel(curIdx),
+      maxSlide: fullSlideLabel(maxIdx),
       seen: seenCount,
+      seenPct: seenCount + '/' + total + ' (' + Math.round(seenCount * 100 / total) + '%)',
+      topSlides: topSlidesStr(),
+      trail: trail.slice(0, 30).join('→'),
       act: actList,
       sid: sid,
       ref: ref
     });
     lastSentAt = Date.now();
-    lastSig = maxIdx + '|' + seenCount + '|' + actList;
+    lastSig = ev + '|' + curIdx + '|' + maxIdx + '|' + seenCount + '|' + actList;
     if (useBeacon && navigator.sendBeacon) {
       try {
         if (navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'text/plain;charset=utf-8' }))) return;
@@ -3913,37 +3985,63 @@ h1, h2 { text-wrap: balance; }
     } catch (e) {}
   }
 
-  setInterval(trackSlide, 1000);
+  setInterval(function () {
+    trackSlide();
+    if (document.visibilityState === 'visible') {
+      activeSec += 1;
+      var cur = (window.Deck && Deck.i) || 0;
+      dwell[cur] = (dwell[cur] || 0) + 1;
+      if (sentOpen && activeSec % 25 === 0 && activeSec <= 1800) send('lendo', false);
+    }
+  }, 1000);
+
   document.addEventListener('click', function (e) {
+    humanProved = true;
     trackSlide();
     var t = e.target;
     if (!t || !t.closest) return;
     if (t.closest('#btn-menu')) acts.indice = 1;
     if (t.closest('#btn-theme')) acts.tema = 1;
+    if (t.closest('#btn-full')) acts.tela_cheia = 1;
     if (t.closest('#tour-steps')) acts.tour = 1;
     if (t.closest('#plan-box, #plan-list')) acts.planta = 1;
     if (t.closest('#walk-view, #walk-map, #walk-rooms')) acts['360'] = 1;
     if (t.closest('.view-toggle')) acts.tabela = 1;
+    if (t.closest('.info')) acts.ajuda_info = 1;
     if (t.closest('#sim-controls')) acts.simulador = 1;
+    if (sentOpen) schedulePulse('lendo', 4000);
   }, true);
+
   document.addEventListener('input', function (e) {
-    if (e.target && e.target.closest && e.target.closest('#sim-controls')) acts.simulador = 1;
+    humanProved = true;
+    var t = e.target;
+    if (t && t.closest && t.closest('#sim-controls')) {
+      acts.simulador = 1;
+      var ctl = t.closest('.ctl');
+      var lbl = ctl && ctl.querySelector('span');
+      if (lbl && lbl.textContent) {
+        var k = lbl.textContent.trim().split(/[\s(:]/)[0].toLowerCase();
+        if (k) acts['sim:' + k] = 1;
+      }
+      if (sentOpen) schedulePulse('lendo', 5000);
+    }
   }, true);
+
   document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'touch' || e.pointerType === 'mouse') humanProved = true;
     if (e.target && e.target.closest && e.target.closest('#walk-view')) acts['360'] = 1;
   }, true);
-  document.addEventListener('play', function () { acts.video = 1; }, true);
 
-  setTimeout(function () { send('abriu', false); }, 700);
-  setTimeout(function () {
-    if (document.visibilityState !== 'hidden') send('leitura-45s', false);
-  }, 45000);
+  document.addEventListener('play', function () { acts.video = 1; if (sentOpen) schedulePulse('lendo', 4000); }, true);
+
+  setTimeout(function () { sentOpen = true; send('abriu', false); }, 700);
 
   function onLeave() {
-    trackSlide();
-    var sig = maxIdx + '|' + Object.keys(seen).length + '|' + Object.keys(acts).join(', ');
-    if (Date.now() - lastSentAt < 5000 && sig === lastSig) return;
-    send('resumo', true);
+    if (!sentOpen) return;
+    var curIdx = (window.Deck && Deck.i) || 0;
+    var sig = 'saiu|' + curIdx + '|' + maxIdx + '|' + Object.keys(seen).length + '|' + Object.keys(acts).join(', ');
+    if (Date.now() - lastSentAt < 2000 && sig === lastSig) return;
+    send('saiu', true);
   }
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') onLeave();
